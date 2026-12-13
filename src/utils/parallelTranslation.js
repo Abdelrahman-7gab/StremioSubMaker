@@ -12,19 +12,30 @@ const { parseSRT, toSRT } = require('./subtitle');
  * @param {Function} onProgress - Progress callback function
  * @returns {Promise<Array>} - Translated entries
  */
+/**
+ * Fork: the server's parallel settings (SUBMAKER_PARALLEL_BATCHES and
+ * SUBMAKER_PARALLEL_BATCH_SIZE), read in one place. `count` 0 means unset.
+ * Clamped: up to 50 chunks at once, 20-500 lines each.
+ */
+function serverParallelSettings() {
+    const count = parseInt(process.env.SUBMAKER_PARALLEL_BATCHES, 10);
+    const size = parseInt(process.env.SUBMAKER_PARALLEL_BATCH_SIZE, 10);
+    return {
+        count: count > 0 ? Math.min(50, count) : 0,
+        size: size >= 20 ? Math.min(500, size) : 150,
+    };
+}
+
 async function executeParallelTranslation(engine, entries, targetLanguage, customPrompt, onProgress) {
     if (!entries || entries.length === 0) {
         throw new Error('Invalid SRT content: no valid entries found');
     }
 
-    // Fork: SUBMAKER_PARALLEL_BATCHES and SUBMAKER_PARALLEL_BATCH_SIZE (server
-    // settings) lift the 5-at-once cap and set the chunk size.
-    const serverCount = parseInt(process.env.SUBMAKER_PARALLEL_BATCHES, 10);
-    const serverSize = parseInt(process.env.SUBMAKER_PARALLEL_BATCH_SIZE, 10);
-    const CONCURRENCY_LIMIT = serverCount > 0
-        ? Math.min(50, serverCount)
-        : Math.max(1, Math.min(5, parseInt(engine.advancedSettings?.parallelBatchesCount) || 3));
-    const PARALLEL_BATCH_SIZE = serverSize >= 20 ? serverSize : 150; // Hardcoded optimal batch size for parallelism
+    // Fork: the server's settings lift the 5-at-once cap and set the chunk size.
+    const server = serverParallelSettings();
+    const CONCURRENCY_LIMIT = server.count
+        || Math.max(1, Math.min(5, parseInt(engine.advancedSettings?.parallelBatchesCount) || 3));
+    const PARALLEL_BATCH_SIZE = server.size; // 150 unless the server sets it
 
     log.info(() => `[ParallelTranslation] Initiating parallel translation mode. Entries: ${entries.length}, Concurrency: ${CONCURRENCY_LIMIT}`);
 
@@ -282,5 +293,6 @@ async function executeParallelTranslation(engine, entries, targetLanguage, custo
 }
 
 module.exports = {
-    executeParallelTranslation
+    executeParallelTranslation,
+    serverParallelSettings
 };

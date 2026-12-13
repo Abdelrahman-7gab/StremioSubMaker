@@ -24,7 +24,7 @@ const log = require('../utils/logger');
 const { handleCaughtError } = require('../utils/errorClassifier');
 const { normalizeTargetLanguageForPrompt } = require('./utils/normalizeTargetLanguageForPrompt');
 const { recordKeyError: recordKeyErrorRedis, isKeyCoolingDown: isKeyCoolingDownRedis, getNextRotationIndex, resetKeyHealth } = require('../utils/sharedCache');
-const { executeParallelTranslation } = require('../utils/parallelTranslation');
+const { executeParallelTranslation, serverParallelSettings } = require('../utils/parallelTranslation');
 
 // Extract normalized tokens from a language label/code (split on common separators)
 function tokenizeLanguageValue(value) {
@@ -673,7 +673,12 @@ class TranslationEngine {
     // Fork: SUBMAKER_PARALLEL_BATCHES (a server setting) sends every chunk at
     // once for every user, ahead of Single Batch, which drifts when the model
     // drops a line. It leaves the user's config alone, so the shared cache stays.
-    const serverParallel = parseInt(process.env.SUBMAKER_PARALLEL_BATCHES, 10) > 0;
+    const serverParallel = serverParallelSettings().count > 0;
+    if (serverParallel && this.singleBatchMode) {
+      // Overridden: the chunks are sized for parallel mode, not one big request.
+      this.maxTokensPerBatch = MAX_TOKENS_PER_BATCH;
+      this.translationStats.singleBatchMode = false;
+    }
 
     // Single-batch mode: translate the whole file (with limited auto-splitting)
     if (this.singleBatchMode && !serverParallel) {

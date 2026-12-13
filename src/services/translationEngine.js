@@ -670,8 +670,13 @@ class TranslationEngine {
     // Stats: entry count
     this.translationStats.entryCount = entries.length;
 
+    // Fork: SUBMAKER_PARALLEL_BATCHES (a server setting) sends every chunk at
+    // once for every user, ahead of Single Batch, which drifts when the model
+    // drops a line. It leaves the user's config alone, so the shared cache stays.
+    const serverParallel = parseInt(process.env.SUBMAKER_PARALLEL_BATCHES, 10) > 0;
+
     // Single-batch mode: translate the whole file (with limited auto-splitting)
-    if (this.singleBatchMode) {
+    if (this.singleBatchMode && !serverParallel) {
       if (this.advancedSettings?.parallelBatchesEnabled === true) {
         log.warn(() => '[TranslationEngine] Parallel Batches is enabled but Single Batch Mode takes priority — parallel mode will NOT run. Disable Single Batch Mode to use Parallel Batches.');
       }
@@ -682,7 +687,7 @@ class TranslationEngine {
     let translatedEntries = [];
 
     // Parallel Batches Mode (Dev Mode specific, excluding ElfHosted)
-    if (this.advancedSettings?.parallelBatchesEnabled === true && process.env.ELFHOSTED !== 'true') {
+    if (serverParallel || (this.advancedSettings?.parallelBatchesEnabled === true && process.env.ELFHOSTED !== 'true')) {
       this.translationStats.parallelBatchesUsed = true;
       translatedEntries = await executeParallelTranslation(this, entries, targetLanguage, customPrompt, onProgress);
     } else {

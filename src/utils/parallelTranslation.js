@@ -17,8 +17,14 @@ async function executeParallelTranslation(engine, entries, targetLanguage, custo
         throw new Error('Invalid SRT content: no valid entries found');
     }
 
-    const CONCURRENCY_LIMIT = Math.max(1, Math.min(5, parseInt(engine.advancedSettings?.parallelBatchesCount) || 3));
-    const PARALLEL_BATCH_SIZE = 150; // Hardcoded optimal batch size for parallelism
+    // Fork: SUBMAKER_PARALLEL_BATCHES and SUBMAKER_PARALLEL_BATCH_SIZE (server
+    // settings) lift the 5-at-once cap and set the chunk size.
+    const serverCount = parseInt(process.env.SUBMAKER_PARALLEL_BATCHES, 10);
+    const serverSize = parseInt(process.env.SUBMAKER_PARALLEL_BATCH_SIZE, 10);
+    const CONCURRENCY_LIMIT = serverCount > 0
+        ? Math.min(50, serverCount)
+        : Math.max(1, Math.min(5, parseInt(engine.advancedSettings?.parallelBatchesCount) || 3));
+    const PARALLEL_BATCH_SIZE = serverSize >= 20 ? serverSize : 150; // Hardcoded optimal batch size for parallelism
 
     log.info(() => `[ParallelTranslation] Initiating parallel translation mode. Entries: ${entries.length}, Concurrency: ${CONCURRENCY_LIMIT}`);
 
